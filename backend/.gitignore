@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.db
+*.sqlite
+*.tmp
+.env
+.pytest_cache/
+.ruff_cache/
+*.db-shm
+*.db-wal
+*.db-journal
