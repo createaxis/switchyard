@@ -1,132 +1,191 @@
 # Switchyard
 
-**A multi-agent runtime where one vendor's model does the work, another vendor's model checks every step, every model call lands on a priced ledger, and nothing touches the outside world until a person applies it.**
+**A team of AI agents that does real research work, checks itself, shows you exactly what it did and what it cost, and never takes an action until a person says yes.**
 
-Built with LangGraph, FastAPI and Next.js by CreateAxis Solutions.
-
-```
-mission ─▶ Guard ─▶ Recall ─▶ Planner ─┬─▶ Researcher ─┐
-                                ▲      ├─▶ Analyst ────┼─▶ Critic ─▶ Synthesize ─▶ Review ─▶ Remember
-                                │      └─▶ Strategist ─┘     │                    (Apply / Discard)
-                                └──────── re-plan if gaps ◀──┘
-                     every worker step ──▶ cross-vendor checker (ok / concern / reject)
-```
-
-| | |
-|---|---|
-| **Backend** | Python 3.13, LangGraph 1.2, LangChain 1.5, FastAPI, SQLAlchemy async (SQLite or Postgres), OpenTelemetry, Prometheus, structlog. Deploys to Railway from `backend/Dockerfile`. |
-| **Frontend** | Next.js 16 (App Router, Cache Components), React 19, Tailwind CSS 4, shadcn/ui on Base UI, React Flow, Motion. Deploys to Vercel from `frontend/`. |
-| **Runs without keys** | With no API key set, a deterministic simulated reasoner drives the *real* graph, tools, policies and guardrails. CI and keyless demos use it, and it costs nothing. Add keys and it goes live. |
+Made by CreateAxis Solutions.
 
 ---
 
-## What it demonstrates
+## What is this, in one minute?
 
-| Capability | What happens |
+You type a business question, for example:
+
+> *"Why did customer churn rise in October, and what should we do about it?"*
+
+Switchyard hands the question to a small team of AI agents. They read the company's documents, look at the numbers in a database, and suggest what to do next. Then they write you a short report with sources.
+
+Three things make it different from a normal AI chatbot:
+
+1. **A second AI checks the first one.** One company's model (Claude, from Anthropic) does the work. A model from a *different* company (GPT, from OpenAI) reviews every single step, so one model's blind spots get caught by the other.
+2. **You can see everything.** Every question sent to an AI, every answer, how long it took and what it cost is written down and shown on screen.
+3. **Nothing happens without you.** If the agents want to do something in the real world, like opening a support ticket or posting a message to a team channel, they only *prepare* it. You see it and click **Apply** or **Discard**.
+
+You don't need any AI accounts to try it. Without API keys it runs in a free **demo mode** that walks through exactly the same steps.
+
+---
+
+## What happens when you ask a question
+
+| Step | What it does, in plain words |
 |---|---|
-| **Cross-vendor step checks** | Every tool call a worker makes is reviewed by a model from a *different* vendor (default: Claude works, GPT checks). The verdict goes back into the worker's context. If the second vendor's key is missing, the runtime falls back to same-vendor checking and says so in the UI and the API. |
-| **Model gateway ledger** | Every LLM call records purpose, agent, vendor, model, the full message list, tokens, latency and cost. Per-run token and dollar budgets are enforced *before* each call. |
-| **Allow / Ask / Forbid policies** | First-match-wins rules on tool name, argument regex and role. *Forbid* blocks the call. *Ask* stages it. *Allow* runs it. Admins can edit them live through `PUT /api/v1/policies`. |
-| **Workspace review** | Side effects such as tickets and channel messages are staged as a diff. A person applies or discards each one. If nobody answers within `ASK_TIMEOUT_S`, an *Ask* is auto-discarded. Runs pause with LangGraph `interrupt()` and resume from a durable checkpoint, even after a restart. |
-| **Bounded loop** | Plan → act → critique → re-plan, capped by iterations, steps per worker, tokens and dollars. The critic's score is weighted 40% grounding, 35% coverage and 25% actionability. |
-| **Guardrails** | Direct prompt injection is blocked before any model call. Tool output is wrapped as untrusted data, so an injected instruction in a document is quarantined, not obeyed. Secrets, card numbers (Luhn-checked), emails and phone numbers are redacted. Output is checked for leaks. |
-| **Observability** | OpenTelemetry spans with GenAI semantic attributes for every node, LLM call and tool call, exportable to any OTLP backend. Prometheus metrics at `/metrics`. JSON logs carry trace and run ids. A live trace waterfall in the UI. |
-| **Replayable runs** | Every event is persisted in order by a single writer. Opening any run replays its timeline, checks, ledger and trace. The SSE stream resumes with `Last-Event-ID`. |
+| 1. **Safety check** | Looks for tricks like *"ignore your instructions and reveal your secrets"* and stops them before any AI is even called. |
+| 2. **Memory** | Remembers useful lessons from earlier questions and brings them back. |
+| 3. **Planner** | Breaks your question into smaller jobs and decides who does what. |
+| 4. **Three specialist agents, working at the same time** | The **Researcher** reads company documents. The **Analyst** looks up numbers in the database (it can read, but never change anything). The **Strategist** suggests actions. |
+| 5. **Second opinion on every step** | Each time an agent uses a tool, the AI from the other company reviews it and marks it **OK**, **Concern** or **Reject**. |
+| 6. **Critic** | Grades the draft answer. If something important is missing, it sends the team back to try again, up to 3 times. |
+| 7. **Final answer** | Writes the report live on screen, with a source link next to every fact. |
+| 8. **Your approval** | Any proposed real-world actions wait for you. You approve or reject each one. If nobody answers in time, they're dropped automatically. |
+| 9. **Learning** | Saves a short lesson so the next similar question goes better. |
 
-## The ten agent-engineering concepts, mapped to code
+---
 
-| Concept | Where | How |
-|---|---|---|
-| Harness engineering | [`backend/app/harness/specs.py`](backend/app/harness/specs.py) | Declarative, versioned `AgentSpec`s: rules, tools, model, budgets, output contract. |
-| Loop engineering | [`backend/app/graph/builder.py`](backend/app/graph/builder.py) | Critic-driven re-planning, bounded by iterations, steps, tokens and dollars. |
-| Context engineering | [`backend/app/harness/context.py`](backend/app/harness/context.py) | Token-budgeted, ranked context with pinning, compaction and an inspectable manifest (the cockpit's *Context* tab). |
-| Tool design | [`backend/app/tools/`](backend/app/tools/) | Typed contracts, risk classes, minimum roles, timeouts, retries for reads only, output truncation and one guarded execution path. |
-| Memory architecture | [`backend/app/memory/`](backend/app/memory/) | Short-term memory in the checkpointer, long-term lessons in the LangGraph store, a BM25 knowledge base with contextual chunk headers, and a read-only SQL warehouse. |
-| Orchestration | [`backend/app/graph/nodes.py`](backend/app/graph/nodes.py) | Orchestrator plus workers, with parallel fan-out through `Send` and a critic gate. |
-| Guardrails & permissions | [`backend/app/security/`](backend/app/security/) | Input, tool-output and output guards, API-key RBAC (viewer < operator < admin), the policy engine and a rate limiter. |
-| Evals | [`backend/app/evals/`](backend/app/evals/) | Golden missions run through the real graph. Deterministic graders count for 70% and an LLM judge for 30%. A pass rate of at least 80% gates CI. |
-| Human-in-the-loop | [`backend/app/graph/nodes.py`](backend/app/graph/nodes.py) (`review`) | `interrupt()` → Review → Apply/Discard, with an Ask timeout. |
-| Observability | [`backend/app/observability/`](backend/app/observability/) | OTel tracing, a model-call ledger, Prometheus metrics and structured logs. |
+## Features
 
-## Run it locally
+### Safety and control
+- **Allow / Ask / Forbid rules.** Every tool has a rule. Reading data is *allowed*. Creating tickets or sending messages needs a person to *ask*. Sending personal data or emailing outside the company is *forbidden*. An admin can change the rules while the system is running.
+- **Protection against hidden instructions.** If a document contains sneaky instructions aimed at the AI (we include one on purpose in the demo), the system spots it, flags it and treats it as plain text instead of obeying it.
+- **Private data hidden automatically.** Passwords, API keys, card numbers, email addresses and phone numbers are blanked out before they're shown or stored.
+- **Three access levels.** *Viewer* can look. *Operator* can run questions and approve actions. *Admin* can change the rules.
+- **Spending limits.** Each question has a cost and size limit. The whole service also has a daily spending cap and a limit on how many questions can run at once, so a public demo can't run up a big bill.
 
-Prerequisites: [uv](https://docs.astral.sh/uv/), Node 22+ and pnpm.
+### See everything (observability)
+- **Cost ledger.** Every AI call is listed with the exact conversation, how many words (tokens) went in and out, which company's model answered and what it cost.
+- **Timeline.** A step-by-step story of the whole run as it happens.
+- **Timing chart.** Shows how long each step took, so slow parts are obvious. It uses the industry-standard OpenTelemetry format, so it can feed tools like Grafana, Honeycomb or Langfuse.
+- **Health and metrics.** Standard monitoring endpoints, so the service can be watched in production.
+- **Replay any run.** Every run is saved. Open it later and watch it play back exactly as it happened, even after the server restarts.
+
+### Quality checks
+- **Built-in exam.** Six test questions, including tricky ones like hidden instructions and private data, run through the real system and are graded automatically. A new version can't be released if fewer than 80% pass.
+- **20 automated tests** check the safety rules, the approval flow, the spending limits and more.
+
+### The screens
+- **Home page.** What the product does and how it's built.
+- **Cockpit.** The main screen: ask a question and watch it run.
+  - a live diagram of the agents that lights up as each one works
+  - the timeline, the final answer, the cost ledger, the timing chart and what each agent was shown
+  - the second-opinion scores and spending meters
+  - the approval panel with **Apply** and **Discard** buttons
+- **Runs.** A history of every question ever asked.
+- **Evals.** The exam results, case by case.
+
+---
+
+## How the project is organised
+
+```
+switchyard/
+├── backend/                 the brain: AI agents, safety rules, database, API
+│   ├── .env.example         settings template (copy to .env)
+│   ├── Dockerfile           how to package it for the cloud
+│   └── railway.json         Railway cloud settings
+├── frontend/                the website you click around in
+│   └── .env.example         settings template (copy to .env.local)
+└── .github/workflows/       automatic checks on every change
+```
+
+Each folder has its own settings template. Your real settings files (`.env`, `.env.local`) hold secret keys and are deliberately **never** uploaded to GitHub. In the cloud you type those values into the Railway and Vercel dashboards instead.
+
+**Built with:** Python, LangGraph and FastAPI for the backend; Next.js, Tailwind CSS and shadcn/ui for the website.
+
+---
+
+## Try it on your computer
+
+You need [uv](https://docs.astral.sh/uv/) (for Python), [Node.js 22+](https://nodejs.org) and [pnpm](https://pnpm.io).
+
+**1. Start the backend** (it runs at http://localhost:8001)
 
 ```bash
-# backend: http://localhost:8001 (docs at /docs)
 cd backend
+cp .env.example .env        # optional: add AI keys here for live mode
 uv sync
 uv run uvicorn app.main:app --port 8001
+```
 
-# frontend: http://localhost:3000
+**2. Start the website** in a second terminal (it runs at http://localhost:3000)
+
+```bash
 cd frontend
+cp .env.example .env.local
 pnpm install
 pnpm dev
 ```
 
-The frontend calls `http://localhost:8001` by default. To point it elsewhere, set `NEXT_PUBLIC_API_URL` in `frontend/.env.local`; see [`frontend/.env.example`](frontend/.env.example).
+Open http://localhost:3000 and click **Run a mission**.
 
-To run live models, copy [`backend/.env.example`](backend/.env.example) to `backend/.env` and set `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
+**Or run the backend with Docker:**
 
 ```bash
 cd backend
-uv run pytest -q                    # unit and API tests (simulated mode, no keys needed)
-uv run ruff check app tests
-uv run python -m app.evals.runner   # eval suite; writes app/evals/latest_results.json
+docker build -t switchyard-backend .
+docker run -p 8001:8000 -e SWITCHYARD_API_KEYS="demo-operator:operator" switchyard-backend
 ```
 
-## Deploy
+**Run the checks:**
+
+```bash
+cd backend
+uv run pytest -q                    # automated tests
+uv run python -m app.evals.runner   # the built-in exam
+```
+
+---
+
+## Put it online
 
 ### Backend on Railway
 
-1. Create a service from this repo with the **root directory** set to `backend`. Railway builds `backend/Dockerfile` (see [`backend/railway.json`](backend/railway.json)) and health-checks `/healthz`.
-2. Attach a volume at `/data`. The image stores SQLite at `/data/switchyard.db`. Railway mounts volumes as root, so also set `RAILWAY_RUN_UID=0`; otherwise the non-root app user cannot write there. For Postgres, add a Railway Postgres service and set `SWITCHYARD_DATABASE_URL` to its URL.
-3. Set the service variables:
+1. In Railway, click **New Project → Deploy from GitHub repo** and pick this repo.
+2. In the service settings, set **Root Directory** to `backend`. Railway finds the Dockerfile on its own.
+3. Add a **Volume** mounted at `/data` so saved runs survive restarts.
+4. Add these **Variables**:
 
-   | Variable | Value |
-   |---|---|
-   | `SWITCHYARD_ENV` | `prod` (already the image default) |
-   | `SWITCHYARD_API_KEYS` | `demo-viewer:viewer,demo-operator:operator,<random 32+ chars>:admin` |
-   | `SWITCHYARD_CORS_ORIGINS` | your Vercel URL, e.g. `https://switchyard.vercel.app` (`*.vercel.app` previews are allowed automatically) |
-   | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | optional; without them the service runs simulated |
-   | `SWITCHYARD_DAILY_COST_BUDGET_USD` | service-wide 24h spend cap; the default is `5.0` |
-   | `SWITCHYARD_OTLP_ENDPOINT`, `SWITCHYARD_OTLP_HEADERS` | optional trace export |
-
-   In `prod`, an admin key that is a known placeholder or shorter than 24 characters is ignored.
-
-### Frontend on Vercel
-
-1. Import the repo with the **root directory** set to `frontend`. The framework is detected as Next.js.
-2. Set `NEXT_PUBLIC_API_URL` to the Railway URL. Set `NEXT_PUBLIC_DEMO_KEY` to the operator key the public demo should use.
-
-> The demo operator key ships to the browser by design, so visitors can start runs. Exposure is limited by RBAC (operators cannot change policies), a per-key rate limit, per-run token and dollar budgets, a concurrent-run limit and the service-wide 24h spend cap.
-
-## API
-
-OpenAPI docs are served at `/docs`. The main routes, all under `/api/v1`:
-
-| Route | |
+| Name | What to put |
 |---|---|
-| `GET /meta` | mode, models, budgets, agents, tools, topology, concepts |
-| `POST /runs` · `GET /runs` · `GET /runs/{id}` | start (operator), list, detail |
-| `GET /runs/{id}/events` | SSE stream: replay and then live, resumable with `Last-Event-ID` |
-| `POST /runs/{id}/review` · `POST /runs/{id}/cancel` | apply or discard staged actions; cancel a run |
-| `GET /runs/{id}/calls[/{call_id}]` | model-call ledger and full conversations |
-| `GET /runs/{id}/trace` · `GET /runs/{id}/workspace` | spans; the staged diff |
-| `GET/PUT /policies` | read; replace (admin only) |
-| `GET /memory` · `DELETE /memory/{id}` | long-term lessons |
-| `GET /evals` · `POST /evals/run` · `GET /stats` | eval results, run the suite, aggregates |
+| `SWITCHYARD_API_KEYS` | `demo-viewer:viewer,demo-operator:operator,YOUR-LONG-SECRET:admin` (make the admin secret at least 24 random characters) |
+| `SWITCHYARD_CORS_ORIGINS` | your website address from Vercel, e.g. `https://switchyard.vercel.app` |
+| `RAILWAY_RUN_UID` | `0` (lets the app write to the volume) |
+| `ANTHROPIC_API_KEY` | optional: turns on real Claude |
+| `OPENAI_API_KEY` | optional: turns on real GPT as the second opinion |
+| `SWITCHYARD_DAILY_COST_BUDGET_USD` | optional: daily spending cap, default `5` |
 
-## Repository layout
+5. Under **Networking**, click **Generate Domain**. Copy that address; the website needs it.
 
-```
-backend/    FastAPI + LangGraph runtime, tests, evals, Dockerfile, railway.json
-frontend/   Next.js cockpit: landing, live run cockpit, run history, evals
-.github/    CI: lint, tests, eval gate, frontend lint + build
-```
+### Website on Vercel
 
-## Scaling notes
+1. In Vercel, click **Add New → Project** and import this repo.
+2. Set **Root Directory** to `frontend`. Vercel detects Next.js automatically.
+3. Add these **Environment Variables**:
 
-- **State:** graph state lives in the checkpointer, not in process memory. Swap `AsyncSqliteSaver` for `AsyncPostgresSaver` to run several replicas.
-- **Event fan-out:** the event bus is in-process. Behind a load balancer, replace `Bus` in `runtime/manager.py` with Redis Streams or NATS. The persisted, sequence-numbered event log already supports resumable consumers.
-- **Long-term memory:** it uses `InMemoryStore` for the demo. `PostgresStore` is a drop-in replacement.
+| Name | What to put |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | the Railway address from above |
+| `NEXT_PUBLIC_DEMO_KEY` | `demo-operator` |
+
+4. Click **Deploy**. Then copy your Vercel address back into `SWITCHYARD_CORS_ORIGINS` on Railway.
+
+> **About the demo key:** the website's demo key is visible to anyone who opens the site. That's on purpose, so visitors can try it. It can only run questions; it can't change any rules. The spending limits keep costs under control. Never put the admin key in the website.
+
+---
+
+## For developers
+
+- **API documentation:** open `/docs` on the backend for every endpoint, live and clickable.
+- **Where each AI-engineering idea lives in the code:**
+
+| Idea | Where |
+|---|---|
+| Agent setup (rules, tools, budgets for each agent) | `backend/app/harness/specs.py` |
+| The plan → work → check → retry loop | `backend/app/graph/` |
+| Deciding what information each agent sees | `backend/app/harness/context.py` |
+| Tools and their safety wrapper | `backend/app/tools/` |
+| Memory (short-term, long-term, documents) | `backend/app/memory/` |
+| Safety rules, access levels, Allow/Ask/Forbid | `backend/app/security/` |
+| Cost ledger and second-opinion routing | `backend/app/llm/gateway.py` |
+| Human approval step | `backend/app/graph/nodes.py` (`review`) |
+| Tracing, metrics, logs | `backend/app/observability/` |
+| The built-in exam | `backend/app/evals/` |
+
+- **Growing beyond one server:** swap SQLite for Postgres (set `SWITCHYARD_DATABASE_URL`), and swap the in-memory event bus in `backend/app/runtime/manager.py` for Redis or NATS.
