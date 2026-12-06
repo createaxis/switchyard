@@ -305,7 +305,7 @@ async def review(state: RunState, *, store: BaseStore) -> dict:
 def _tldr(report: str) -> str:
     """The first prose paragraph after the TL;DR heading (or the first prose paragraph), as plain text for memory."""
     lines = [ln.strip() for ln in report.splitlines()]
-    start = next((i + 1 for i, ln in enumerate(lines) if "TL;DR" in ln and len(ln) < 20), 0)
+    start = next((i + 1 for i, ln in enumerate(lines) if ("TL;DR" in ln or "In short" in ln) and len(ln) < 20), 0)
     para: list[str] = []
     for ln in lines[start:]:
         if ln.startswith(("#", "- ", "* ", "|", "1.")) or not ln:

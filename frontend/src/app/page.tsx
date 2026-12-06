@@ -107,7 +107,7 @@ export default function Home() {
         <div className="mt-12 grid gap-6 lg:grid-cols-[1fr_1.3fr_1fr]">
           <Window title="Mission · composer">
             <p className="text-[12px] text-ink-400">Operator · demo key</p>
-            <p className="mt-1 text-[19px] font-medium leading-snug">Why did churn rise in October, and what should we do about it?</p>
+            <p className="mt-1 text-[19px] font-medium leading-snug">Why did more customers cancel in October, and what should we do about it?</p>
             <div className="bg-iris-glow mt-5 rounded-2xl p-5 text-white">
               <div className="text-[11px] font-semibold tracking-[.16em] text-white/75">PLAN · ITERATION 1</div>
               {[["Researcher", "Root cause from postmortems"], ["Analyst", "Before/after latency, churn by segment"], ["Strategist", "Recommend + stage follow-ups"]].map(([a, t]) => (
@@ -122,7 +122,7 @@ export default function Home() {
 
           <Window title="Live run · cross-vendor checks">
             <div className="flex items-center justify-between">
-              <div><p className="text-[12px] text-ink-400">run_7f3a · analyst</p><p className="text-[15px] font-medium">sql_query · EU p95 before / during / after</p></div>
+              <div><p className="text-[12px] text-ink-400">run_7f3a · analyst</p><p className="text-[15px] font-medium">sql_query · Europe load times: before / during / after the update</p></div>
               <span className="chip chip-mint"><span className="size-1.5 rounded-full bg-current" />Ledger synced</span>
             </div>
             <pre className="mt-4 overflow-hidden rounded-xl bg-[#f6f7fc] p-4 font-mono text-[12px] leading-relaxed text-ink-700">{`SELECT region,

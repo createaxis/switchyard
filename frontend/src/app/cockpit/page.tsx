@@ -30,7 +30,7 @@ function Cockpit() {
   const run = useRun(runId);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaErr, setMetaErr] = useState<string | null>(null);
-  const [mission, setMission] = useState("Why did churn rise in October, and what should we do about it?");
+  const [mission, setMission] = useState("Why did more customers cancel in October, and what should we do about it?");
   const [starting, setStarting] = useState(false);
   const [tabChoice, setTab] = useState<string | null>(null); // null = follow the run automatically
 
@@ -78,14 +78,15 @@ function Cockpit() {
           <section className="surface p-5">
             <div className="eyebrow">Mission</div>
             <h1 className="mt-2 text-[26px] font-light leading-tight tracking-tight">What should the <span className="font-accent">agents</span> work on?</h1>
+            {meta?.story && <p className="mt-2 text-[12.5px] leading-relaxed text-ink-600">{meta.story}</p>}
             <Textarea value={mission} onChange={(e) => setMission(e.target.value)} rows={4}
               className="mt-4 resize-none rounded-xl border-border bg-[#fafbff] text-[14px] leading-relaxed focus-visible:ring-iris-200" />
             <div className="mt-3 flex flex-wrap gap-1.5">
               {(meta?.presets ?? []).map((p) => (
-                <button key={p} onClick={() => setMission(p)}
-                  className={cn("rounded-full border px-2.5 py-1 text-left text-[11.5px] transition-colors hover:border-iris-300 hover:bg-iris-50",
-                    mission === p ? "border-iris-300 bg-iris-50 text-iris-700" : "border-border text-ink-600")}>
-                  {p.length > 46 ? p.slice(0, 44) + "…" : p}
+                <button key={p.label} onClick={() => setMission(p.mission)} title={p.mission}
+                  className={cn("rounded-full border px-3 py-1 text-left text-[12px] font-medium transition-colors hover:border-iris-300 hover:bg-iris-50",
+                    mission === p.mission ? "border-iris-300 bg-iris-50 text-iris-700" : "border-border text-ink-600")}>
+                  {p.label}
                 </button>
               ))}
             </div>

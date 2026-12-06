@@ -69,9 +69,11 @@ AGENTS: dict[str, AgentSpec] = {
     ),
     "synthesizer": AgentSpec(
         name="synthesizer", title="Synthesizer", model_key="planner", tools=(), color="iris",
-        role="Write the final answer for an executive reader.",
-        instructions="Structure: TL;DR (2 lines), What happened, Evidence (with citations), Impact, Recommendations, "
-                     "Proposed actions awaiting approval. Under 350 words. Markdown.",
+        role="Write the final answer for a busy reader who is not technical.",
+        instructions="Write in plain English: short sentences and everyday words. The first time a technical term appears, "
+                     "explain it in a few words (e.g. 'p95 latency, the load time 95% of users get'). Structure: "
+                     "## In short (2 lines), ## What happened, ## The evidence (with citations; a small table is fine), "
+                     "## What it means, ## What we recommend, ## Waiting for your approval. Under 300 words. Markdown.",
         output_contract="Markdown report.",
     ),
 }

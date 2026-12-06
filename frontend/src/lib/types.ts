@@ -13,7 +13,8 @@ export interface Meta {
   agents: AgentInfo[];
   tools: ToolInfo[];
   concepts: Concept[];
-  presets: string[];
+  story?: string;
+  presets: { label: string; mission: string }[];
 }
 
 export interface Totals { calls: number; input_tokens: number; output_tokens: number; cost_usd: number; by_vendor: Record<string, number> }
