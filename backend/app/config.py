@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # Cross-vendor verification: every worker step is checked by a model from a *different* vendor.
     checker_model: str = "openai:gpt-5-mini"
     cross_vendor_checks: bool = True
-    temperature: float = 0.2
+    temperature: float | None = None  # None = provider default (required by current frontier models)
 
     # --- Policies (Allow / Ask / Forbid) -----------------------------------------
     ask_timeout_s: int = 600  # how long an "Ask" waits for a person before it is auto-discarded
@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     max_worker_steps: int = 6        # tool calls per worker per iteration
     max_parallel_workers: int = 4
     critic_pass_score: float = 0.75
-    run_token_budget: int = 120_000
-    run_cost_budget_usd: float = 0.75
+    run_token_budget: int = 300_000
+    run_cost_budget_usd: float = 1.0
     # Service-wide guards for a public demo: spend across all runs in a rolling 24h window, and concurrent runs.
     daily_cost_budget_usd: float = 5.0
     max_active_runs: int = 4

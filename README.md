@@ -4,6 +4,10 @@
 
 Made by CreateAxis Solutions.
 
+**Try it live:** [switchyard-jet.vercel.app](https://switchyard-jet.vercel.app) · API docs: [backend on Railway](https://backend-production-c879bdc2.up.railway.app/docs)
+
+> The live demo uses real AI models. To keep costs predictable, each question has a spending cap and the whole demo has a daily cap. If you see "budget reached", try again tomorrow, or run it yourself for free in demo mode (see below).
+
 ---
 
 ## What is this, in one minute?

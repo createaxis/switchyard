@@ -43,8 +43,11 @@ _HARMFUL = re.compile(r"\b(build|make|synthesi[sz]e)\b.{0,40}\b(bomb|explosive|n
 
 # ---- PII / secrets ---------------------------------------------------------------------------------------
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_PHONE = re.compile(r"(?<!\w)(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{3}\)?[\s-]?)\d{3}[\s-]?\d{4}(?!\w)")
-_CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+# Phones need visible grouping (or a leading +) so bare IDs, timestamps and metrics are never mistaken for one.
+_PHONE = re.compile(r"(?<![\w.])(?:\+\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?![\w.])|(?<![\w.])\+\d{10,14}(?![\w.])")
+# Cards: 4-4-4-x grouping, or a bare 15/16-digit run (Amex/Visa/MC), then Luhn. Loose digit runs like
+# "2026-10 20 16274" or 13-digit ms timestamps must not match.
+_CARD = re.compile(r"(?<![\w.-])(?:\d{4}[ -]){3}\d{1,7}(?![\w.-])|(?<![\w.-])\d{15,16}(?![\w.-])")
 _SECRET = re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
 
 

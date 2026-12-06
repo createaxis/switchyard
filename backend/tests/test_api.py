@@ -96,3 +96,26 @@ def test_prod_never_trusts_placeholder_admin_keys(monkeypatch):
     s = Settings(env="prod", api_keys="dev-admin:admin,demo-operator:operator," + "k" * 32 + ":admin")
     assert s.key_roles == {"demo-operator": "operator", "k" * 32: "admin"}
     assert Settings(env="dev", api_keys="dev-admin:admin").key_roles == {"dev-admin": "admin"}
+
+
+@pytest.mark.asyncio
+async def test_checker_outage_flags_steps_instead_of_failing(client, monkeypatch):
+    from app.llm import reasoner
+
+    async def down(*a, **k):
+        raise ConnectionError("checker vendor down")
+    monkeypatch.setattr(reasoner, "check", down)
+    run_id = (await client.post("/api/v1/runs", json={"mission": "Quantify the EU latency regression after v4.2."}, headers=OP)).json()["run_id"]
+    run = await wait_status(client, run_id, {"needs_review", "done", "failed"})
+    assert run["status"] in {"needs_review", "done"}, run
+    assert run["summary"]["concerns"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_proposal_ids_unique_across_replans(client):
+    # no "recommend / what should" in the mission: the critic finds a gap and the loop re-plans (iteration 2)
+    run_id = (await client.post("/api/v1/runs", json={"mission": "Why did churn rise in October?"}, headers=OP)).json()["run_id"]
+    run = await wait_status(client, run_id, {"needs_review", "done", "failed"})
+    ws = (await client.get(f"/api/v1/runs/{run_id}/workspace")).json()
+    ids = [f["proposal"]["id"] for f in ws["files"] if f.get("proposal")]
+    assert run["summary"]["iterations"] >= 2 and ids and len(ids) == len(set(ids)), (run["summary"], ids)

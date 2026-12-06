@@ -121,8 +121,8 @@ function Cockpit() {
 
           <section className="surface space-y-4 p-5">
             <div className="flex items-center gap-2"><Gauge className="size-4 text-iris-500" /><div className="eyebrow">Budgets</div></div>
-            <Meter label="Spend" value={run.totals.cost_usd} max={b?.run_cost_budget_usd ?? 0.75} fmt={(n) => usd(n, 3)} />
-            <Meter label="Tokens" value={run.totals.input_tokens + run.totals.output_tokens} max={b?.run_token_budget ?? 120000} fmt={compact} />
+            <Meter label="Spend" value={run.totals.cost_usd} max={b?.run_cost_budget_usd ?? 1} fmt={(n) => usd(n, 3)} />
+            <Meter label="Tokens" value={run.totals.input_tokens + run.totals.output_tokens} max={b?.run_token_budget ?? 300000} fmt={compact} />
             <Meter label="Loop" value={run.iteration} max={b?.max_iterations ?? 3} fmt={(n) => String(n)} />
             <div className="grid grid-cols-2 gap-2 pt-1">
               <Mini icon={<ShieldCheck className="size-3.5" />} k="Guardrail hits" v={String(guardHits)} />

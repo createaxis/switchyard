@@ -115,7 +115,7 @@ export default function Home() {
               ))}
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <Stat k="Budget" v="$0.75" s="hard stop" />
+              <Stat k="Budget" v="$1.00" s="hard stop per run" />
               <Stat k="Loop" v="≤ 3" s="iterations" />
             </div>
           </Window>

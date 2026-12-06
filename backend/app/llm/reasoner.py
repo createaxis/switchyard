@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from app.config import get_settings
 from app.harness.specs import AGENTS
@@ -23,8 +22,14 @@ def _model_for(agent: str) -> str:
 
 
 def _tools_for_model(tools: list[ToolSpec]) -> list[dict[str, Any]]:
-    return [convert_to_openai_tool({"title": t.name, "description": t.description, **t.args.model_json_schema()})
-            for t in tools]
+    """Explicit function specs. The registry name is authoritative: the args model's own JSON-schema `title`
+    (e.g. "KbArgs") must never leak into the tool name the model sees."""
+    out = []
+    for t in tools:
+        params = t.args.model_json_schema()
+        params.pop("title", None)
+        out.append({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": params}})
+    return out
 
 
 async def plan(run_id: str, mission: str, context: str, feedback: list[str], iteration: int) -> Plan:
@@ -61,9 +66,13 @@ async def step(run_id: str, agent: str, messages: list[BaseMessage], tools: list
         ai = AIMessage(content=out.final or out.thought,
                        tool_calls=[{"id": c.id, "name": c.name, "args": c.args, "type": "tool_call"} for c in out.tool_calls])
         return out, ai
-    ai: AIMessage = out
-    text = ai.content if isinstance(ai.content, str) else " ".join(b.get("text", "") for b in ai.content if isinstance(b, dict))
-    calls = [ToolCall(id=tc["id"] or f"c{i}", name=tc["name"], args=tc["args"]) for i, tc in enumerate(ai.tool_calls)]
+    raw: AIMessage = out
+    text = raw.content if isinstance(raw.content, str) else " ".join(
+        b.get("text", "") for b in raw.content if isinstance(b, dict) and b.get("type") == "text").strip()
+    calls = [ToolCall(id=tc["id"] or f"c{i}", name=tc["name"], args=tc["args"]) for i, tc in enumerate(raw.tool_calls)]
+    # Keep only text + tool calls in the scratchpad. Provider "thinking" blocks are signed against the exact prompt prefix;
+    # the context builder re-renders that prefix every step, so replaying them is rejected (and they'd waste context).
+    ai = AIMessage(content=text, tool_calls=[{"id": c.id, "name": c.name, "args": c.args, "type": "tool_call"} for c in calls])
     return StepDecision(thought=text if calls else "", tool_calls=calls, final=None if calls else text), ai
 
 

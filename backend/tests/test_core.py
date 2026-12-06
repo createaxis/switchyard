@@ -125,3 +125,23 @@ def test_memory_insight_is_plain_tldr():
     assert _tldr(report) == "EU churn followed v4.2. Fix shipped."
     assert _tldr("**TL;DR**\n\nPlain para.\n\n## Next") == "Plain para."
     assert _tldr("No headings at all.") == "No headings at all."
+
+
+def test_tool_specs_sent_to_models_use_registry_names():
+    from app.llm.reasoner import _tools_for_model
+    from app.tools.builtin import register_builtin_tools
+    from app.tools.registry import registry
+    register_builtin_tools()
+    specs = list(registry.specs.values()) if hasattr(registry, "specs") else list(registry._tools.values())
+    sent = _tools_for_model(specs)
+    assert [s["function"]["name"] for s in sent] == [t.name for t in specs]
+    assert all("title" not in s["function"]["parameters"] for s in sent)
+
+
+def test_redaction_does_not_eat_numbers_in_data():
+    from app.security.guardrails import redact
+    data = '{"ts": 1796547567700, "month": "2026-10 20 16274", "mrr": 1545, "id": 4155550134, "date": "2026-10-14"}'
+    text, findings = redact(data)
+    assert text == data and not findings
+    text, _ = redact("call +1 415 555 0134 or (415) 555-0134, card 4242-4242-4242-4242")
+    assert "555" not in text and "4242" not in text

@@ -17,7 +17,8 @@ from app.graph.state import RunState, WorkerInput
 from app.harness.context import ContextBuilder, trim_scratchpad
 from app.harness.specs import AGENTS, HARNESS_VERSION
 from app.llm import reasoner
-from app.llm.gateway import BudgetExceeded
+from app.llm.gateway import BudgetExceeded, ledger
+from app.llm.schemas import StepCheck
 from app.memory import longterm
 from app.observability.metrics import APPROVALS, GUARDRAIL_BLOCKS, NODE_LATENCY
 from app.observability.tracing import span
@@ -112,6 +113,35 @@ def fan_out(state: RunState) -> list[Send]:
 
 # ------------------------------------------------------------------ 4. specialist worker (loop + tools + cross-vendor checks)
 
+def _budget_used(run_id: str) -> float:
+    """Fraction of the run's budget already spent: whichever of tokens or dollars is closer to its cap.
+    Drives graceful wind-down (stop looping, stop tools, write up) instead of a hard failure."""
+    s, t = get_settings(), ledger.totals(run_id)
+    return max((t["input_tokens"] + t["output_tokens"]) / max(1, s.run_token_budget),
+               t["cost_usd"] / max(1e-9, s.run_cost_budget_usd))
+
+
+async def _check_step(run_id: str, agent: str, task: dict[str, Any], executed: list[tuple[Any, Any]]) -> dict[str, Any]:
+    """One independent review per worker step, covering every tool call made in that step."""
+    if len(executed) == 1:
+        call, res = executed[0]
+        name, args, output, ok = call.name, call.args, res.output, res.ok
+    else:
+        name = " + ".join(c.name for c, _ in executed)
+        args = {"calls": [{"tool": c.name, "args": c.args} for c, _ in executed]}
+        output = "\n\n".join(f"### {c.name}\n{r.output[:1500]}" for c, r in executed)
+        ok = all(r.ok for _, r in executed)
+    try:
+        chk, checker_model = await reasoner.check(run_id, agent, task["objective"], name, args, output, ok)
+    except BudgetExceeded:
+        raise
+    except Exception as exc:  # the reviewer is a safety net: if it is down, flag the step loudly, don't kill the run
+        chk = StepCheck(verdict="concern", note=f"Independent check unavailable ({type(exc).__name__}); step is unverified.")
+        checker_model = "unavailable"
+    return {"agent": agent, "task": task["id"], "tool": name, "verdict": chk.verdict, "note": chk.note,
+            "checker": checker_model, "worker": reasoner._model_for(agent)}
+
+
 @node("worker")
 async def worker(state: WorkerInput, *, store: BaseStore) -> dict:
     s = get_settings()
@@ -119,7 +149,9 @@ async def worker(state: WorkerInput, *, store: BaseStore) -> dict:
     spec = AGENTS[agent]
     tools = registry.subset(list(spec.tools))
     tctx = ToolContext(run_id=state["run_id"], principal=state["principal"], role=state["role"], store=store,
-                       id_prefix=f"{task['id']}.")
+                       # task ids restart each re-plan, so later iterations are namespaced: proposal ids stay unique
+                       # and an Apply/Discard decision can never hit two different staged actions.
+                       id_prefix=f"{task['id']}." if state["iteration"] == 1 else f"i{state['iteration']}.{task['id']}.")
     ctx, manifest = (ContextBuilder(s.context_token_budget)
                      .add("mission", state["mission"], 100, pinned=True)
                      .add("your_task", f"{task['objective']}\nDone when: {task['success_criteria']}", 100, pinned=True)
@@ -132,7 +164,14 @@ async def worker(state: WorkerInput, *, store: BaseStore) -> dict:
     checks: list[dict[str, Any]] = []
     final: str | None = None
 
-    for step_no in range(min(spec.max_steps, s.max_worker_steps)):
+    # Budget = tool calls (not model turns): frontier models fire several calls per turn, so counting turns lets a
+    # single worker run dozens of tools. One extra turn is allowed for the agent to write its conclusion.
+    tool_budget = min(spec.max_steps, s.max_worker_steps)
+    used = 0
+    for step_no in range(tool_budget + 1):
+        if _budget_used(state["run_id"]) >= 0.7:
+            final = "Stopped early: the run is close to its token budget. Partial evidence below."
+            break
         try:
             decision, ai = await reasoner.step(state["run_id"], agent, trim_scratchpad(messages), tools,
                                                objective=task["objective"], mission=state["mission"], history=history, step_no=step_no)
@@ -145,21 +184,32 @@ async def worker(state: WorkerInput, *, store: BaseStore) -> dict:
         if decision.final:
             final = decision.final
             break
+
+        executed: list[tuple[Any, Any]] = []
+        tool_msgs: list[ToolMessage] = []
         for call in decision.tool_calls:
+            if used >= tool_budget:  # every tool_use needs a tool_result, so answer skipped calls explicitly
+                tool_msgs.append(ToolMessage(content="Not run: tool budget for this task is used up. Conclude from the evidence you have.",
+                                             tool_call_id=call.id, name=call.name))
+                continue
+            used += 1
             res = await registry.execute(call.name, call.args, tctx)
             emit({"type": "tool", "agent": agent, "task": task["id"], "call_id": call.id, "tool": call.name, "args": call.args,
                   **{k: v for k, v in res.as_dict().items() if k != "tool"}, "output": res.output[:1500]})
-            content = res.output
-            if s.cross_vendor_checks:
-                chk, checker_model = await reasoner.check(state["run_id"], agent, task["objective"], call.name, call.args, res.output, res.ok)
-                rec = {"agent": agent, "task": task["id"], "tool": call.name, "verdict": chk.verdict, "note": chk.note,
-                       "checker": checker_model, "worker": reasoner._model_for(agent)}
-                checks.append(rec)
-                emit({"type": "check", **rec})
-                if chk.verdict != "ok":
-                    content += f"\n\n[independent reviewer · {chk.verdict}] {chk.note}"
-            messages.append(ToolMessage(content=content, tool_call_id=call.id, name=call.name))
+            executed.append((call, res))
+            tool_msgs.append(ToolMessage(content=res.output, tool_call_id=call.id, name=call.name))
             history.append({"tool": call.name, "args": call.args, "result": res.output, "ok": res.ok})
+
+        if s.cross_vendor_checks and executed:
+            rec = await _check_step(state["run_id"], agent, task, executed)
+            checks.append(rec)
+            emit({"type": "check", **rec})
+            if rec["verdict"] != "ok":  # feed the independent verdict back into the worker's own context
+                last = next(m for m in reversed(tool_msgs) if m.tool_call_id == executed[-1][0].id)
+                last.content = f"{last.content}\n\n[independent reviewer · {rec['verdict']}] {rec['note']}"
+        messages.extend(tool_msgs)
+        if used >= tool_budget:
+            messages.append(HumanMessage("Tool budget reached. Write your conclusion now from the evidence above, without calling tools."))
 
     if final is None:
         final = "Step budget exhausted before a conclusion. Last evidence:\n" + "\n".join(
@@ -175,7 +225,13 @@ async def worker(state: WorkerInput, *, store: BaseStore) -> dict:
 @node("critic")
 async def critic(state: RunState) -> dict:
     current = state.get("findings", [])
-    c = await reasoner.critique(state["run_id"], state["mission"], current, state.get("checks", []))
+    try:
+        c = await reasoner.critique(state["run_id"], state["mission"], current, state.get("checks", []))
+    except BudgetExceeded:  # out of budget: skip grading and let synthesize write up what was found
+        rec = {"verdict": "pass", "grounding": 0.0, "coverage": 0.0, "actionability": 0.0, "score": 0.0,
+               "gaps": [], "iteration": state.get("iteration", 1), "note": "skipped: run budget reached"}
+        emit({"type": "critique", **rec})
+        return {"critiques": [rec], "feedback": []}
     rec = {**c.model_dump(), "score": c.score, "iteration": state.get("iteration", 1)}
     emit({"type": "critique", **rec})
     return {"critiques": [rec], "feedback": c.gaps}
@@ -187,6 +243,8 @@ def after_critic(state: RunState) -> str:
     if last["verdict"] == "pass" or last["score"] >= s.critic_pass_score and not last["gaps"]:
         return "synthesize"
     if state.get("iteration", 1) >= s.max_iterations:
+        return "synthesize"
+    if _budget_used(state["run_id"]) >= 0.45:  # another full iteration would not fit: finish with what we have
         return "synthesize"
     return "replan"
 

@@ -13,14 +13,27 @@ import { cn } from "@/lib/utils";
 
 /* ───────────── Answer (streamed markdown with citation chips) ───────────── */
 export function ReportView({ text, streaming }: { text: string; streaming: boolean }) {
-  const md = useMemo(() => text.replace(/\[([\w.\-]+\.md|sql)\]/g, "`§$1`"), [text]);
+  // Citations: "[a.md]", "[sql]" and grouped "[a.md, b.md]" all become source chips.
+  const md = useMemo(() => text.replace(/\[((?:[\w.\-]+\.md|sql)(?:\s*[,;]\s*(?:[\w.\-]+\.md|sql))*)\]/g,
+    (_, group: string) => group.split(/\s*[,;]\s*/).map((src) => "`§" + src + "`").join(" ")), [text]);
   if (!text) return <Empty>The synthesizer streams the final answer here once the critic is satisfied.</Empty>;
   return (
     <article className="max-w-none text-[14.5px] leading-relaxed text-ink-700">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          h1: (p) => <h1 className="mb-3 text-[21px] font-semibold leading-snug tracking-[-.01em] text-ink-900" {...p} />,
           h2: (p) => <h2 className="mt-6 mb-2 text-[17px] font-semibold text-ink-900 first:mt-0" {...p} />,
+          h3: (p) => <h3 className="mt-4 mb-1.5 text-[15px] font-semibold text-ink-900" {...p} />,
+          table: (p) => (
+            <div className="my-3 overflow-x-auto rounded-xl border border-border">
+              <table className="w-full border-collapse text-[13.5px]" {...p} />
+            </div>
+          ),
+          thead: (p) => <thead className="bg-[#f6f7fc] text-left text-[11px] font-semibold tracking-[.08em] text-ink-400 uppercase" {...p} />,
+          th: (p) => <th className="px-3 py-2 font-semibold" {...p} />,
+          td: (p) => <td className="tabular border-t border-border px-3 py-2" {...p} />,
+          blockquote: (p) => <blockquote className="my-3 border-l-2 border-iris-300 pl-3 text-ink-600" {...p} />,
           ul: (p) => <ul className="my-2 space-y-1.5 pl-5 [list-style:disc] marker:text-iris-400" {...p} />,
           ol: (p) => <ol className="my-2 space-y-1.5 pl-5 [list-style:decimal] marker:text-iris-400" {...p} />,
           p: (p) => <p className="my-2" {...p} />,

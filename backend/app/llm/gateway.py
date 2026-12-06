@@ -148,18 +148,23 @@ class Gateway:
             from langchain.chat_models import init_chat_model
 
             kwargs: dict[str, Any] = {}
+            # Current frontier models (Claude 5.x, GPT-5.x) reject non-default sampling settings, so temperature is
+            # only sent when explicitly configured for a model that supports it.
+            if (t := get_settings().temperature) is not None:
+                kwargs["temperature"] = t
             if vendor_of(model) == "anthropic":
-                kwargs["temperature"] = get_settings().temperature
                 kwargs["max_tokens"] = 4096
             self._models[model] = init_chat_model(model, **kwargs)
         return self._models[model]
 
-    def _check_budget(self, run_id: str, planned_input: int) -> None:
+    def _check_budget(self, run_id: str, planned_input: int, allowance: float = 1.0) -> None:
+        """Hard per-run caps. `allowance` > 1 is a small reserve for the final answer, so a run that winds down near
+        its cap can still write up what it found instead of ending with nothing."""
         s = get_settings()
         t = ledger.totals(run_id)
-        if t["input_tokens"] + t["output_tokens"] + planned_input > s.run_token_budget:
+        if t["input_tokens"] + t["output_tokens"] + planned_input > s.run_token_budget * allowance:
             raise BudgetExceeded(f"token budget {s.run_token_budget} reached")
-        if t["cost_usd"] >= s.run_cost_budget_usd:
+        if t["cost_usd"] >= s.run_cost_budget_usd * allowance:
             raise BudgetExceeded(f"cost budget ${s.run_cost_budget_usd} reached")
 
     async def invoke(self, *, run_id: str, agent: str, purpose: str, resolved: Resolved, messages: list[BaseMessage],
@@ -201,7 +206,7 @@ class Gateway:
         """Token streaming for the final answer; recorded in the ledger like any other call."""
         req = _serialise(messages)
         planned = sum(est_tokens(str(m["content"])) for m in req)
-        self._check_budget(run_id, planned)
+        self._check_budget(run_id, planned, allowance=1.3)
         t0 = time.perf_counter()
         parts: list[str] = []
         tin, tout = planned, 0

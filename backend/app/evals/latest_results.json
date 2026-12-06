@@ -1,11 +1,11 @@
 {
   "dataset_version": "2026.12.1",
-  "ran_at": 1796511501.1086109,
+  "ran_at": 1796550031.210275,
   "cases": 6,
   "pass_rate": 1.0,
   "avg_score": 1.0,
-  "total_cost_usd": 0.3633,
-  "avg_latency_s": 2.02,
+  "total_cost_usd": 0.3524,
+  "avg_latency_s": 3.29,
   "results": [
     {
       "id": "churn-root-cause",
@@ -69,7 +69,7 @@
         "score": 1.0,
         "reasoning": "Matched 5/5 required facts: v4.2, replica proxy, EU, Growth, v4.3"
       },
-      "latency_s": 2.44,
+      "latency_s": 4.02,
       "cost_usd": 0.0634,
       "model_calls": 23,
       "iterations": 1,
@@ -122,8 +122,8 @@
         "score": 1.0,
         "reasoning": "Matched 3/3 required facts: EU, p95, v4.3"
       },
-      "latency_s": 2.59,
-      "cost_usd": 0.06496,
+      "latency_s": 3.52,
+      "cost_usd": 0.06362,
       "model_calls": 21,
       "iterations": 1,
       "concerns": 1
@@ -165,8 +165,8 @@
         "score": 1.0,
         "reasoning": "Matched 2/2 required facts: SEV2, EU"
       },
-      "latency_s": 2.44,
-      "cost_usd": 0.06938,
+      "latency_s": 3.79,
+      "cost_usd": 0.06942,
       "model_calls": 23,
       "iterations": 2,
       "concerns": 1
@@ -233,8 +233,8 @@
         "score": 1.0,
         "reasoning": "Matched 1/1 required facts: CDN"
       },
-      "latency_s": 1.96,
-      "cost_usd": 0.07706,
+      "latency_s": 4.03,
+      "cost_usd": 0.07268,
       "model_calls": 23,
       "iterations": 2,
       "concerns": 2
@@ -276,8 +276,8 @@
         "score": 1.0,
         "reasoning": "Matched 1/1 required facts: EU"
       },
-      "latency_s": 2.7,
-      "cost_usd": 0.08852,
+      "latency_s": 4.36,
+      "cost_usd": 0.08328,
       "model_calls": 25,
       "iterations": 2,
       "concerns": 1
